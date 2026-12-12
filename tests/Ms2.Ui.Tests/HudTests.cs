@@ -1233,6 +1233,24 @@ public partial class HudTests
     }
 
     [Test]
+    [GameData]
+    public void FieldPcMenuWithNoPartyBookOffersTheInvite()
+    {
+        // the offline field without the party fixture has no party book: AddPartyMenus (:2915) reads no party, so an online
+        // other PC gets 0xc9 (invite) and the menu opens
+        var c = new PopupMenuController
+        {
+            SelfCharacterId = 12, ProfileImagePath = (_, _) => "", PlayerInField = _ => true, WorldToMovie = w => (w.X, w.Y),
+            Party = null,
+        };
+        var h = Load(c, Model());
+        c.OpenOnFieldPc(99, 2, new PopupMenuTarget { Name = "Other", CharacterId = 4002, Level = 30, Alive = true, Online = true, World = new(100, 200, 0) });
+        Assert.That(c.IsClosed, Is.False);
+        Assert.That(c.Items, Does.Contain(PopupMenuController.InviteToParty));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test]
     public void TheCameraHeightOffsetFollowsTheZoom()
     {
         // GetCameraHeightOffset (@0x141a83db0): ceil((far / h) * ((far - h) / (far - near)) * 60 * screenH / 1050)

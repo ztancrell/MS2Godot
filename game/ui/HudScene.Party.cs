@@ -355,7 +355,6 @@ public partial class HudScene
             var live = Ms2Godot.Net.LiveSession.Instance;
             var c = new PopupMenuController
             {
-                Party = partyBook,
                 SelfCharacterId = live?.CharacterId ?? PartyFixture.SelfCharacterId,
                 // FUN_141028be0(id, picture, 1): a picture not downloaded yet, or none, gives the default image
                 ProfileImagePath = (id, picture) => Ms2Godot.Net.ProfileImageService.Images.Path(id, picture, true),
@@ -396,6 +395,7 @@ public partial class HudScene
             popupLayer.AddChild(m);
         }
         popupMenu.Field = SlotFieldData();
+        popupMenu.Party = partyBook;                                // CPartyManager: per open, WatchParty may set the book after the menu
         popupMenu.TradeBook = Trades;                               // Trade (500): UIPopUpMenu::SendTradeRequest; live only
         popupMenu.Buddies = CommunityBook();                        // CBuddyManager: live, or the offline book
         popupMenu.Guild = GuildState();                             // CGuildManager: the guild invite item and its send

@@ -170,8 +170,10 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// handler (InviteToGuild, FUN_1413b71c0). Null = no guild.</summary>
     public GuildBook Guild;
 
-    /// <summary>CPartyManager's party.</summary>
-    public PartyBook Party = new();
+    /// <summary>CPartyManager's party. Null (a host with no party book: the offline field without the party fixture) is an
+    /// empty book, no party, as the client's manager always exists (AddPartyMenus reads it for every PC).</summary>
+    public PartyBook Party { get => party; set => party = value ?? new(); }
+    PartyBook party = new();
     /// <summary>CBuddyManager's list (the buddy and block items' FindByAccount, FUN_141a83ed0's FindBuddy).</summary>
     public BuddyBook Buddies = new();
     /// <summary>FUN_141a83ed0's UIMsg to the 0x4e4e dialog's OnMessage (FUN_140ae5a30(0x4e4e)): the query, the kind, the name,
