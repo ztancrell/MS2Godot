@@ -552,20 +552,30 @@ public sealed class KeyTable : IKeyTable
         return false;
     }
 
-    /// <summary>The move actions Unk_PCMove::GetMoveDirection asks for (guideentity moveUp .. ; GetMoveDirection reads
-    /// 0x30d41-0x30d48), the jump (0x493e1) and the walk hold (walkPress 0x493ea).</summary>
+    /// <summary>The move actions Unk_PCMove::GetMoveDirection asks for (guideentity moveUp 0x30d41 .. moveDownRight 0x30d48),
+    /// the jump (0x493e1), the walk hold (walkPress 0x493ea) and the action key (totalAction 0x493e2, guideentity_1.cpp:110:
+    /// the interact and talk key UISceneGamePlay reads, uiscenegame.cpp:1429-1434).</summary>
     public const long MoveUpAction = 0x30d41, MoveDownAction = 0x30d42, MoveLeftAction = 0x30d43, MoveRightAction = 0x30d44,
-        JumpAction = 0x493e1, WalkAction = 0x493ea;
+        MoveUpLeftAction = 0x30d45, MoveUpRightAction = 0x30d46, MoveDownLeftAction = 0x30d47, MoveDownRightAction = 0x30d48,
+        JumpAction = 0x493e1, WalkAction = 0x493ea, TotalAction = 0x493e2;
 
     /// <summary>
-    /// Unk_PCMove::GetMoveDirection's key part (@0x141683290, unit_141682f80.cpp:313-338): the direction is the move actions'
+    /// Unk_PCMove::GetMoveDirection's key part (@0x141683290, unit_141682f80.cpp:319-341): the direction is the move actions'
     /// keys down (Unk_PCMove::IsActionKeyDown, so whatever the key table binds: DefaultKey.xml's arrows, or W, A, S, D after
-    /// the input-mode dialog loads DefaultMouseControlKey.xml), left over right and up over down. X is right, Y forward.
-    /// lean: the diagonal actions 0x30d45-0x30d48 are not read (neither preset binds them); a key bound to one does not move.
+    /// the input-mode dialog loads DefaultMouseControlKey.xml), left over right and up over down (:319-328); then a diagonal
+    /// action down sets both parts, over the straight ones, in the order up-left, up-right, down-left, down-right (:329-341).
+    /// X is right, Y forward (the client's x is the other way: left sets x = 1).
     /// </summary>
-    public static (int X, int Y) MoveDirection(Func<long, bool> actionDown) => (
-        actionDown(MoveLeftAction) ? -1 : actionDown(MoveRightAction) ? 1 : 0,
-        actionDown(MoveUpAction) ? 1 : actionDown(MoveDownAction) ? -1 : 0);
+    public static (int X, int Y) MoveDirection(Func<long, bool> actionDown)
+    {
+        int x = actionDown(MoveLeftAction) ? -1 : actionDown(MoveRightAction) ? 1 : 0;
+        int y = actionDown(MoveUpAction) ? 1 : actionDown(MoveDownAction) ? -1 : 0;
+        if (actionDown(MoveUpLeftAction)) (x, y) = (-1, 1);
+        else if (actionDown(MoveUpRightAction)) (x, y) = (1, 1);
+        else if (actionDown(MoveDownLeftAction)) (x, y) = (-1, -1);
+        else if (actionDown(MoveDownRightAction)) (x, y) = (1, -1);
+        return (x, y);
+    }
 
     /// <summary>The held item action (CKeyTable::GetSkillIdByKey, keytable.cpp:1466).</summary>
     public const long HeldItemAction = 0x493e2;

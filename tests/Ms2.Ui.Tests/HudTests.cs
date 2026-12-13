@@ -459,6 +459,43 @@ public partial class HudTests
         Assert.That(Jump(C), Is.True);
     }
 
+    // The action key (0x493e2) is whatever key the preset binds: UISceneGamePlay reads CInputKeyHandler::IsActionKeyDown(0x493e2)
+    // (uiscenegame.cpp:1429), which is CKeyTable::IsActionKeyDown (keytable.cpp:1037-1048) over the bound keys
+    [Test]
+    [GameData]
+    public void KeySettingSelectPresetSetsTheActionKey()
+    {
+        var m = Model();
+        const int F = 0x21, Space = 0x39;   // NiInputKeyboard key ids
+        bool Action(int key) => m.Keys.IsActionKeyDown(KeyTable.TotalAction, k => k == key);
+        string Bound() => string.Join(",", m.Keys.KeysOfAction(KeyTable.TotalAction).Select(k => $"0x{k:x}"));
+
+        Assert.That(Bound(), Is.EqualTo("0x39"));
+        Assert.That(Action(Space), Is.True, "keyboard preset binds " + Bound());
+        Assert.That(Action(F), Is.False, "keyboard preset binds " + Bound());
+
+        m.Keys.LoadDefaultKeys(KeyTable.DefaultMouseControlKeyPath);
+        Assert.That(Bound(), Is.EqualTo("0x21"));
+        Assert.That(Action(F), Is.True, "mouse preset binds " + Bound());
+        Assert.That(Action(Space), Is.False, "mouse preset binds " + Bound());
+    }
+
+    // Unk_PCMove::GetMoveDirection (unit_141682f80.cpp:319-341): straight actions left over right and up over down, then a
+    // diagonal action sets both parts over them, up-left first, then up-right, down-left, down-right
+    [Test]
+    public void MoveDirectionReadsTheDiagonalActionsOverTheStraightOnes()
+    {
+        static (int, int) Dir(params long[] held) => KeyTable.MoveDirection(held.Contains);
+        Assert.That(Dir(KeyTable.MoveLeftAction, KeyTable.MoveRightAction), Is.EqualTo((-1, 0)));
+        Assert.That(Dir(KeyTable.MoveUpAction, KeyTable.MoveDownAction), Is.EqualTo((0, 1)));
+        Assert.That(Dir(KeyTable.MoveUpLeftAction), Is.EqualTo((-1, 1)));
+        Assert.That(Dir(KeyTable.MoveUpRightAction), Is.EqualTo((1, 1)));
+        Assert.That(Dir(KeyTable.MoveDownLeftAction), Is.EqualTo((-1, -1)));
+        Assert.That(Dir(KeyTable.MoveDownRightAction), Is.EqualTo((1, -1)));
+        Assert.That(Dir(KeyTable.MoveDownAction, KeyTable.MoveRightAction, KeyTable.MoveUpLeftAction), Is.EqualTo((-1, 1)));
+        Assert.That(Dir(KeyTable.MoveDownRightAction, KeyTable.MoveUpRightAction), Is.EqualTo((1, 1)));
+    }
+
     [Test]
     [GameData]
     public void QuickSlotTooltipsFollowTheSlotKind()

@@ -122,6 +122,7 @@ Details: [Launcher](https://github.com/riyukuro/MS2Godot/wiki/Launcher).
 | move | arrow keys | `W` `A` `S` `D` |
 | jump | `C` or `Alt` | `Space` or `Alt` |
 | walk (hold) | `,` | `,` |
+| interact, talk | `Space` | `F` |
 | climb | up at a ladder or rope | up at a ladder or rope |
 
 The input-mode button at the top of the HUD switches between the two key sets (the client's `DefaultKey.xml` and

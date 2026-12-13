@@ -32,7 +32,8 @@ public static class MoveInput
     public static bool GamePad;
 
     /// <summary>Unk_PCMove::IsActionKeyDown: a key the key table binds to the action is down (CKeyTable::IsActionKeyDown over
-    /// NiInputKeyboard::KeyIsDown). The HUD sets it to its model's key table; null (no HUD) reads DefaultKey.xml's keys.</summary>
+    /// NiInputKeyboard::KeyIsDown). The HUD sets it to its model's key table; null (no HUD) reads DefaultKey.xml's keys.
+    /// Read through <see cref="ActionDown"/>: the move, jump and walk keys here, the action key (0x493e2) in FieldContents.</summary>
     public static Func<long, bool> ActionKeyDown;
 
     static bool DefaultKeyDown(long action)
@@ -42,12 +43,13 @@ public static class MoveInput
         {
             KeyTable.MoveUpAction => K(Key.Up), KeyTable.MoveDownAction => K(Key.Down),
             KeyTable.MoveLeftAction => K(Key.Left), KeyTable.MoveRightAction => K(Key.Right),
-            KeyTable.JumpAction => K(Key.C) || K(Key.Alt), KeyTable.WalkAction => K(Key.Comma),
+            KeyTable.JumpAction => K(Key.C) || K(Key.Alt), KeyTable.WalkAction => K(Key.Comma), KeyTable.TotalAction => K(Key.Space),
             _ => false,
         };
     }
 
-    static bool Down(long action) => (ActionKeyDown ?? DefaultKeyDown)(action);
+    /// <summary>A key the key table binds to <paramref name="action"/> is down (<see cref="ActionKeyDown"/>).</summary>
+    public static bool ActionDown(long action) => (ActionKeyDown ?? DefaultKeyDown)(action);
 
     /// <summary>
     /// Unk_PCMove::GetMoveDirection (@0x141683290, unit_141682f80.cpp:313-317) gives no direction while the guide holds
@@ -81,10 +83,10 @@ public static class MoveInput
         var s = new State();
         if (Blocked()) return s;
         if (PadPoll.Enabled && ReadPad(ref s)) return Hold(s);
-        var (x, y) = KeyTable.MoveDirection(Down);   // Unk_PCMove::GetMoveDirection: left wins over right, up over down
+        var (x, y) = KeyTable.MoveDirection(ActionDown);   // Unk_PCMove::GetMoveDirection: left over right, up over down, then a diagonal
         s.Move = new Vector2(x, y);
-        s.Jump = Down(JumpAction) || (PadPoll.Enabled && PadJump(PadInput.Shared));
-        s.Walk = Down(KeyTable.WalkAction);
+        s.Jump = ActionDown(JumpAction) || (PadPoll.Enabled && PadJump(PadInput.Shared));
+        s.Walk = ActionDown(KeyTable.WalkAction);
         return Hold(s);
     }
 
@@ -110,7 +112,7 @@ public static class MoveInput
         var pad = PadPoll.Poll();
         if (!pad.Present) return false;
         bool kept = pad.StickKeptSign();
-        bool keyJump = Down(JumpAction);
+        bool keyJump = ActionDown(JumpAction);
         if (pad.CursorMode)
         {
             if (!PadMoveKeyDown(pad)) return false;
@@ -120,7 +122,7 @@ public static class MoveInput
         if (!pad.LeftStickMoveDir(out float x, out float y)) return false;
         s.Move = kept ? new Vector2(x, y) : Vector2.Zero;
         int pct = Mathf.Max(Mathf.Abs(pad.LeftStickXPercent), Mathf.Abs(pad.LeftStickYPercent));
-        s.Walk = (StickWalks && pct <= GameOptions.GamePad.LStick) || Down(KeyTable.WalkAction);
+        s.Walk = (StickWalks && pct <= GameOptions.GamePad.LStick) || ActionDown(KeyTable.WalkAction);
         s.Jump = keyJump || PadJump(pad);
         return true;
     }
