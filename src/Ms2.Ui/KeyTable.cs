@@ -552,6 +552,11 @@ public sealed class KeyTable : IKeyTable
         return false;
     }
 
+    /// <summary>CKeyTable::IsActionKeyPressed @0x14142c4b0 (keytable.cpp:1079-1091): a key m_actionKeys holds for
+    /// <paramref name="action"/> went down this frame (<paramref name="wasPressed"/>, WasKeyPressedGated), each key by its own
+    /// edge, so a second bound key pressed while the first is held is a press. 0 B.</summary>
+    public bool IsActionKeyPressed(long action, Func<int, bool> wasPressed) => IsActionKeyDown(action, wasPressed);
+
     /// <summary>The move actions Unk_PCMove::GetMoveDirection asks for (guideentity moveUp 0x30d41 .. moveDownRight 0x30d48),
     /// the jump (0x493e1), the walk hold (walkPress 0x493ea) and the action key (totalAction 0x493e2, guideentity_1.cpp:110:
     /// the interact and talk key UISceneGamePlay reads, uiscenegame.cpp:1429-1434).</summary>

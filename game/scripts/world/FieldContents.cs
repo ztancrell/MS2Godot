@@ -84,7 +84,6 @@ public partial class FieldContents : Node3D
     List<int> emoticonNpcs;
     Vector2? shotNpcNear, shotStand;    // --sandbox-npc-near, --sandbox-stand (map x, y)
     bool liveQuestSends;            // --sandbox-quest-sends: the live shot run presses next on quest pages too
-    bool actionHeld;
 
     // proof run
     string shotDir;
@@ -737,6 +736,7 @@ public partial class FieldContents : Node3D
 
     public override void _Process(double delta)
     {
+        TickActionKey();
         if (loading == null) return;
         // what was built after the load's last frame (the settle frames: the server's spawns of the field enter) is warmed
         // behind the loading screen too
@@ -794,17 +794,7 @@ public partial class FieldContents : Node3D
     {
         if (player == null || portals == null || moving) return;
         if (shotDir != null) { RunSteps((float)delta); return; }
-        if (Ms2.Ui.FieldMoveCover.Up) { actionHeld = false; return; }     // no interaction under a move's loading screen
-        // the action key reads nothing while a text field has the focus: the key table runs no action key then
-        // (CKeyTable::FUN_141431fc0) and the actions test the move gate themselves (Unk_PCMove::FUN_141683ef0 in
-        // TaxiStationAction::vfunc_1 and HoldAction's, actionkeyobject.cpp:776, 2211, 2257, 2315)
-        // UISceneGamePlay reads the action key as CInputKeyHandler::IsActionKeyDown(0x493e2) (uiscenegame.cpp:1429), which is
-        // CKeyTable::IsActionKeyDown (keytable.cpp:1037-1048): any key the key table binds to it, so DefaultKey.xml's Space or
-        // DefaultMouseControlKey.xml's F (the key the action tooltip names); the pad's key for the action (DefaultXboxKey
-        // 300002, 0x493e2: the left face button) is read as the keyboard's
-        bool action = Ms2.Ui.InputBlock.ActionKeys && (Ms2Godot.Movement.MoveInput.ActionDown(ActionKey) || Ms2.Ui.PadInput.Shared.IsActionKeyDown(ActionKey));
-        bool pressed = action && !actionHeld;
-        actionHeld = action;
+        if (Ms2.Ui.FieldMoveCover.Up) return;     // no interaction under a move's loading screen
         if (!offline)
         {
             // live: at most every 100 ms the action key's poll runs its actions by ascending key and the first that applies
@@ -878,15 +868,59 @@ public partial class FieldContents : Node3D
                 RefreshActionTooltip();
             }
             LiveInteractTick(playerMs2, player.State != Player.MoveState.Idle);
-            if (!pressed) return;
-            if (talk != null && talk.Open) { talk.ActionKey(); return; }
-            if (!ActionKeyRuns()) return;   // UISceneGamePlay::vfunc_14 (uiscenegame.cpp:1112-1115): field scene, alive, no state flag
-            RunCurrentAction(playerMs2, cubeMode);
+        }
+    }
+
+    System.Func<int, bool> frameKeyDown, frameKeyPressed;
+    System.Func<long, bool> aheadPressed;
+    System.Func<bool> tryActivate;
+    System.Action activate;
+
+    /// <summary>
+    /// The action key, once per render frame as the client's UI key walk runs (UISwfEntityManager::FUN_1422d1c20), over the
+    /// frame's keys (<see cref="Ms2.Ui.KeyboardFrame"/>), so each press is seen once. UISceneGamePlay reads the key as
+    /// CInputKeyHandler::IsActionKeyDown / IsActionKeyPressed(0x493e2) (uiscenegame.cpp:1429, 1434), which are CKeyTable's
+    /// (keytable.cpp:1037-1048, 1079-1091): any key the key table binds to it, so DefaultKey.xml's Space or
+    /// DefaultMouseControlKey.xml's F (the key the action tooltip names); the pad's key for the action (DefaultXboxKey
+    /// 300002, 0x493e2: the left face button) is read as the keyboard's. The action key reads nothing while a text field has
+    /// the focus: the key table runs no action key then (CKeyTable::FUN_141431fc0) and the actions test the move gate
+    /// themselves (Unk_PCMove::FUN_141683ef0 in TaxiStationAction::vfunc_1 and HoldAction's, actionkeyobject.cpp:776, 2211,
+    /// 2257, 2315). Live, the field scene's handler is HandleDebugHotkeys (<see cref="Ms2.Ui.GamePlayActionKey"/>), which
+    /// returns at once while CInputKeyHandler::FUN_14116d7a0(0xf) holds (:1197, <see cref="Movement.MoveInput.Blocked"/>).
+    /// STILL-OPEN: the scene's clip-hidden path (vfunc_14, :1104-1115, press only), as the HUD hide key (0x49404,
+    /// CUIService::FUN_141adbbb0) that hides the clip is not ported.
+    /// </summary>
+    void TickActionKey()
+    {
+        if (player == null || portals == null || moving || shotDir != null || Ms2.Ui.FieldMoveCover.Up) return;
+        bool keys = Ms2.Ui.InputBlock.ActionKeys;
+        bool down = keys && (Ms2Godot.Movement.MoveInput.ActionDown(ActionKey) || Ms2.Ui.PadInput.Shared.IsActionKeyDown(ActionKey));
+        bool pressed = keys && (Ms2Godot.Movement.MoveInput.ActionPressed(ActionKey) || Ms2.Ui.PadInput.Shared.IsActionKeyPressed(ActionKey));
+        if (talk != null && talk.Open) { if (pressed) talk.ActionKey(); return; }
+        if (offline)
+        {
+            if (down && TryEnter()) return;
+            if (pressed) talk?.ActionKey();
             return;
         }
-        if (talk != null && talk.Open) { if (pressed) talk.ActionKey(); return; }
-        if (action && TryEnter()) return;
-        if (pressed) talk?.ActionKey();
+        if (Ms2Godot.Movement.MoveInput.Blocked()) return;
+        frameKeyDown ??= Ms2.Ui.KeyboardFrame.Shared.IsKeyDown;
+        frameKeyPressed ??= Ms2.Ui.KeyboardFrame.Shared.WasKeyPressed;
+        aheadPressed ??= a => Ms2.Ui.InputBlock.ActionKeys && Ms2Godot.Movement.MoveInput.ActionPressed(a);
+        Ms2.Ui.GamePlayActionKey.HandleDebugHotkeys(frameKeyDown, frameKeyPressed, aheadPressed, down, pressed, ActionKeyRuns(),
+            tryActivate ??= TryActivateCurrentAction, activate ??= ActivateCurrentAction);
+    }
+
+    /// <summary>Unk_ActionKeyManager::TryActivateCurrentAction (@0x140953410, actionkeyobject.cpp:628-645): no current action,
+    /// one not in the active map or no local pc runs nothing; an action whose vfunc_11 holds (the interact npc's,
+    /// <see cref="Ms2.Ui.GamePlayActionKey.RunsWhileHeld"/>) runs its vfunc_2 and counts as run, whatever vfunc_2 did.</summary>
+    bool TryActivateCurrentAction()
+    {
+        if (offline || player == null || Ms2Godot.Net.LiveSession.Instance is not { } ls) return false;
+        if (!actionKeys.InActiveMap(ls.CubeCraft.InCubeMode, ls.Fishing.Fishing)) return false;
+        if (!Ms2.Ui.GamePlayActionKey.RunsWhileHeld(actionKeys.Current, ls.InteractNpcCurrent)) return false;
+        ls.UseInteractNpc();
+        return true;
     }
 
     int tooltipCode = Ms2.Ui.Hud.ActionTooltipController.NoAction;
@@ -953,6 +987,7 @@ public partial class FieldContents : Node3D
             case Ms2.Ui.ActionKeyTarget.Fishing: if (Ms2Godot.Net.LiveSession.Instance is { } fs) fs.UseFishingCast(); break;
             case Ms2.Ui.ActionKeyTarget.FittingDoll: if (Ms2Godot.Net.LiveSession.Instance is { } fds) fds.UseFittingDoll(); break;
         }
+        Ms2Godot.Field.Active?.MouseResetToIdle();   // ActivateCurrentAction's end (actionkeyobject.cpp:622-623)
     }
 
     /// <summary>Live: the action key's poll at the player's point; true when the player stands in a portal the key goes to.</summary>

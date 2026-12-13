@@ -1713,6 +1713,13 @@ public partial class LiveSession
 
     /// <summary>Action key press on the polled interact object: only the polled action runs, and its own state gate refuses it
     /// while the other interaction's cast runs (that cast is not cancelled).</summary>
+    /// <summary>The interact poll gave the key to the interact npc action (0x11), not the taxi (8) that is polled with it.</summary>
+    public bool InteractNpcCurrent => !taxiPolled && npcPolled;
+
+    /// <summary>InteractNpcAction::vfunc_2 (@0x140959060, actionkeyobject.cpp:1637-1655) as TryActivateCurrentAction runs it each
+    /// frame the key is held; its own state gate (FUN_141527160(0x1a)) refuses it while the interaction runs.</summary>
+    public void UseInteractNpc() => InteractNpcs?.Use();
+
     public bool UseInteract(Vec3 at)
     {
         if (taxiPolled) { UseTaxi(); return true; }

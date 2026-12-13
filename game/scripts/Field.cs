@@ -1229,6 +1229,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// applies (GetCameraFovStep @0x14125b6e0).</summary>
     public bool MouseMode => mouseMove != null && IsInstanceValid(mouseMove);
 
+    /// <summary>Unk_ActionKeyManager::ActivateCurrentAction's end (actionkeyobject.cpp:622-623): with the mouse controller on
+    /// (HasMode) it goes back to idle (CMouseController::ResetToIdle).</summary>
+    public void MouseResetToIdle() { if (MouseMode) mouseMove.ResetToIdle(); }
+
     /// <summary>CMouseController::SetEnabled (@0x140ad20f0, unit_140ad1860_mousecontroller.cpp:409-421; called from
     /// gameoptionstruct.cpp:1321-1328): toggles click-to-move on the active field, then puts the fov of the new mode's
     /// fov step on the camera when it differs (FUN_141bcfc50, FUN_140ad4b40, FUN_140ad4ff0).</summary>

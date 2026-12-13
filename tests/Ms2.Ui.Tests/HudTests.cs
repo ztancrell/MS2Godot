@@ -480,6 +480,77 @@ public partial class HudTests
         Assert.That(Action(Space), Is.False, "mouse preset binds " + Bound());
     }
 
+    // CKeyTable::IsActionKeyPressed (keytable.cpp:1079-1091) over the frame's keyboard: each bound key by its own edge, so with
+    // Space held a press of a second key bound to the action is a press; a held key is a press only in its first frame
+    [Test]
+    [GameData]
+    public void ActionKeyPressIsEachBoundKeysOwnEdge()
+    {
+        var m = Model();
+        const int F = 0x21, Space = 0x39;
+        Assert.That(m.Keys.SetBinding(F, 1, KeyTable.TotalAction, 0, 0), Is.True);
+        var frame = new KeyboardFrame();
+        var held = new HashSet<int>();
+        bool Pressed() => m.Keys.IsActionKeyPressed(KeyTable.TotalAction, frame.WasKeyPressed);
+        void Next(params int[] down) { held.Clear(); held.UnionWith(down); frame.Advance(held.Contains); }
+
+        Next(Space);
+        Assert.That(Pressed(), Is.True, "Space went down");
+        Next(Space);
+        Assert.That(Pressed(), Is.False, "Space held");
+        Assert.That(m.Keys.IsActionKeyDown(KeyTable.TotalAction, frame.IsKeyDown), Is.True);
+        Next(Space, F);
+        Assert.That(Pressed(), Is.True, "F pressed while Space is held");
+        Next(Space, F);
+        Assert.That(Pressed(), Is.False);
+    }
+
+    // UISceneGamePlay::HandleDebugHotkeys (uiscenegame.cpp:1198-1436): Ctrl+F3 and the hotkeys ahead take the frame; held, the
+    // try runs each frame and a press runs the activate only when the try ran nothing; nothing for a dead or flagged pc
+    [Test]
+    public void GamePlayActionKeyFollowsHandleDebugHotkeys()
+    {
+        var log = new List<string>();
+        void Run(bool down, bool pressed, bool tryRuns = false, bool canAct = true, long aheadPressed = 0, bool ctrl = false, bool f3 = false)
+        {
+            log.Clear();
+            GamePlayActionKey.HandleDebugHotkeys(k => ctrl && k == GamePlayActionKey.LeftCtrl, k => f3 && k == GamePlayActionKey.F3,
+                a => a == aheadPressed, down, pressed, canAct, () => { log.Add("try"); return tryRuns; }, () => log.Add("activate"));
+        }
+
+        Run(down: true, pressed: true);
+        Assert.That(log, Is.EqualTo(new[] { "try", "activate" }));
+        Run(down: true, pressed: false);
+        Assert.That(log, Is.EqualTo(new[] { "try" }), "held: the try each frame, no activate");
+        Run(down: true, pressed: true, tryRuns: true);
+        Assert.That(log, Is.EqualTo(new[] { "try" }), "the try ran: the press does not activate");
+        Run(down: false, pressed: false);
+        Assert.That(log, Is.Empty);
+        Run(down: true, pressed: true, canAct: false);
+        Assert.That(log, Is.Empty);
+        foreach (long a in GamePlayActionKey.ActionsAhead)
+        {
+            Run(down: true, pressed: true, aheadPressed: a);
+            Assert.That(log, Is.Empty, $"0x{a:x} pressed takes the frame");
+        }
+        Run(down: true, pressed: true, ctrl: true, f3: true);
+        Assert.That(log, Is.Empty, "Ctrl+F3 takes the frame");
+        Run(down: true, pressed: true, ctrl: true);
+        Assert.That(log, Is.EqualTo(new[] { "try", "activate" }), "Ctrl alone falls through");
+        Run(down: true, pressed: true, f3: true);
+        Assert.That(log, Is.EqualTo(new[] { "try", "activate" }), "F3 without Ctrl falls through");
+    }
+
+    // TryActivateCurrentAction (actionkeyobject.cpp:628-645) runs only an action whose vfunc_11 holds: InteractNpcAction's (:1709)
+    [Test]
+    public void OnlyTheInteractNpcActionRunsWhileHeld()
+    {
+        Assert.That(GamePlayActionKey.RunsWhileHeld(ActionKeyTarget.Interact, interactNpc: true), Is.True);
+        Assert.That(GamePlayActionKey.RunsWhileHeld(ActionKeyTarget.Interact, interactNpc: false), Is.False);
+        foreach (ActionKeyTarget t in Enum.GetValues<ActionKeyTarget>())
+            if (t != ActionKeyTarget.Interact) Assert.That(GamePlayActionKey.RunsWhileHeld(t, interactNpc: true), Is.False, t.ToString());
+    }
+
     // Unk_PCMove::GetMoveDirection (unit_141682f80.cpp:319-341): straight actions left over right and up over down, then a
     // diagonal action sets both parts over them, up-left first, then up-right, down-left, down-right
     [Test]

@@ -51,6 +51,14 @@ public static class MoveInput
     /// <summary>A key the key table binds to <paramref name="action"/> is down (<see cref="ActionKeyDown"/>).</summary>
     public static bool ActionDown(long action) => (ActionKeyDown ?? DefaultKeyDown)(action);
 
+    /// <summary>CKeyTable::IsActionKeyPressed (keytable.cpp:1079-1091): a key the key table binds to the action went down this
+    /// render frame, each key by its own edge (<see cref="Ms2.Ui.KeyboardFrame"/>). The HUD sets it with <see cref="ActionKeyDown"/>;
+    /// null (no HUD, so no frame is kept) reads no press.</summary>
+    public static Func<long, bool> ActionKeyPressed;
+
+    /// <summary>A key the key table binds to <paramref name="action"/> was pressed this render frame (<see cref="ActionKeyPressed"/>).</summary>
+    public static bool ActionPressed(long action) => ActionKeyPressed?.Invoke(action) ?? false;
+
     /// <summary>
     /// Unk_PCMove::GetMoveDirection (@0x141683290, unit_141682f80.cpp:313-317) gives no direction while the guide holds
     /// PlayerControl or PlayerMove (CGuideManager::IsRestricted 0x15 / 0x14): no key, pad or click move.

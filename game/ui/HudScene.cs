@@ -106,6 +106,8 @@ public partial class HudScene : Node, IUiStageHost
         // Unk_PCMove::IsActionKeyDown: the own pc's move, jump and walk keys are the ones this model's key table binds, so the
         // input-mode dialog's preset (arrows or W, A, S, D) moves it
         Ms2Godot.Movement.MoveInput.ActionKeyDown = moveActionKeyDown = action => hudModel?.Keys is { } keys && keys.IsActionKeyDown(action, KeyIdDown);
+        // CKeyTable::IsActionKeyPressed over this render frame's keyboard (KeyboardFrame, advanced in _Process) and the pad's edge
+        Ms2Godot.Movement.MoveInput.ActionKeyPressed = actionKeyPressed = action => hudModel?.Keys is { } keys && keys.IsActionKeyPressed(action, KeyIdPressed);
         ChatLog.ResetIdleTimer = () => Ms2.Net.WorldIdleTimer.Current?.ResetIdleTimer();   // UIMessenger::SendChat's end (uimessenger.cpp:4360): WorldService::ResetIdleTimer
         ChatLog.ToggleDynamicAction = toggleDynamicAction;   // the messenger's eventEmotion
         executeEmotion = ExecuteEmotionCommand;
@@ -262,6 +264,7 @@ public partial class HudScene : Node, IUiStageHost
         KeyInput.ReleaseAll();
         keySides.Clear();
         if (Ms2Godot.Movement.MoveInput.ActionKeyDown == moveActionKeyDown) Ms2Godot.Movement.MoveInput.ActionKeyDown = null;
+        if (Ms2Godot.Movement.MoveInput.ActionKeyPressed == actionKeyPressed) Ms2Godot.Movement.MoveInput.ActionKeyPressed = null;
         ExitPad();                       // the pad cursor's lock and a held pad click outlive the scene otherwise
         ResetSceneHotkeys();
         // the same for the mini game sub scene (0x6200022) Mapleopoly or card reverse holds while open
@@ -5287,6 +5290,16 @@ public partial class HudScene : Node, IUiStageHost
     static readonly Ms2.Ui.KeySides keySides = new();
 
     Func<long, bool> moveActionKeyDown;   // the move keys' read this scene gave MoveInput; given back in _ExitTree
+    Func<long, bool> actionKeyPressed;    // the same for the presses
+
+    /// <summary>The keyboard sampled for <see cref="Ms2.Ui.KeyboardFrame"/>: a keyboard key id's physical key held, by its side.</summary>
+    static bool KeyboardIdDown(int id) => GodotKeyOfId(id) is { } g && keySides.IsDown(id, Input.IsPhysicalKeyPressed(g));
+    static readonly Func<int, bool> keyboardIdDown = KeyboardIdDown;
+
+    /// <summary>WasKeyPressedGated of a client key id: a keyboard key's edge in this render frame (<see cref="Ms2.Ui.KeyboardFrame"/>),
+    /// else a pad key's or combo's (<see cref="Ms2.Ui.PadInput.WasKeyPressedGated"/>).</summary>
+    static bool KeyIdPressed(int id) => GodotKeyOfId(id) != null ? Ms2.Ui.KeyboardFrame.Shared.WasKeyPressed(id)
+        : id > 0x91 && Ms2.Ui.PadInput.Shared.WasKeyPressedGated(id);
 
     /// <summary>A key event that names its side (InputEventKey.Location) sets that side's held flag (<see cref="IdOfKey"/>).</summary>
     static void TrackKeySides(InputEvent e)
@@ -6357,6 +6370,7 @@ public partial class HudScene : Node, IUiStageHost
 
     public override void _Process(double delta)
     {
+        Ms2.Ui.KeyboardFrame.Shared.Advance(keyboardIdDown);   // MS2InputService's keyboard frame, sampled once per render frame
         PerfLog.Frame(perfState);
         TickCutSceneMovie();                                  // UICutSceneMovie's pane
         WeddingTick();                                        // WeddingManager::RefreshTicketsIfDirty, the hall list's vfunc_72
