@@ -2190,6 +2190,7 @@ public partial class HudScene : Node, IUiStageHost
         if (questLogSide?.Detail != null) questLogSide.Detail.FieldId = xblockFieldId;
         StubHudData.Instance.LoadedFields.Add(xblockFieldId);      // FUN_141bd7bf0's candidates, tested when the tiles are read
         fieldEnterMoviePending = true;
+        houseMarkEntry.FieldMoved();
         if (worldMapSide != null) { worldMapSide.FieldId = xblockFieldId; worldMapSide.VisitedFields = VisitedFieldIds(); }
         SystemMenuFacts();
         FieldMoves++;
@@ -2288,7 +2289,6 @@ public partial class HudScene : Node, IUiStageHost
         OpenHomeMenuOnEntry();
         OpenHomeInfoOnEntry();
         OpenHomeResizeOnEntry();
-        HouseMarksOnEntry();
         PartyOnFieldEntry();        // the open list's 0x4e45 (uiservice.cpp:747): the kept party window refreshes and registers again
         ChaosDpsOnEntry();          // the open list's 0x4f23 runs at every field entry (uiservice.cpp:751-754)
     }
@@ -2779,6 +2779,7 @@ public partial class HudScene : Node, IUiStageHost
         bool field = MovieLayerHost.Layers.InFieldScene;
         // UIPopUpMenu::vfunc_13: the open popup menu sits in the key walk's layer 0, ahead of every dialog and the field's Esc
         if (k.Keycode == Key.Escape && !Ms2.Ui.InputBlock.TextFieldFocused() && popupMenu?.EscapeKey() == true) return true;
+        if (OptionKeys(k)) return true;
         if (SkillCompactKeys(k)) return true;
         if (ClosetOpen && closet.WaitingForKey && IdOfKey(k) is var closetDik and not 0 && closet.OnKeyInput(closetDik)) return true;
         if (DynamicActionKeys(k)) return true;
@@ -4558,6 +4559,10 @@ public partial class HudScene : Node, IUiStageHost
         else if (def.Action == GameMenuActions.ToggleVip) { if (hudModel.IsFeatureEnabled(VipDialogController.FeatureId)) ToggleVip(); }   // FUN_14193bda0, uigamemenudialog.cpp:1902
         else if (def.Action == GameMenuActions.ToggleCashShop) ToggleCashShop();   // FUN_14193b5b0, uigamemenudialog.cpp:1805
         else if (def.Action == GameMenuActions.ReturnHome) HomeReturnMenu();   // FUN_14193b750, uigamemenudialog.cpp:1830
+        else if (def.Action == GameMenuActions.BeautyHair || def.Action == GameMenuActions.BeautySkin || def.Action == GameMenuActions.BeautyItem)
+            BeautyGotoMenu(GameMenuGoto.BeautyMapType(def.Action));   // FUN_14193bf70 / bfa0 / bfd0 -> FUN_14193e2e0
+        else if (def.Action == GameMenuActions.EpicRestart) EpicRestartMenu();   // FUN_14193c000, uigamemenudialog.cpp:1946
+        else if (def.Action == GameMenuActions.SkyFortress) SkyFortressMenu();   // FUN_14193d030, uigamemenudialog.cpp:2100
     }
 
     /// <summary>CUIService::ToggleDialog for a game menu entry, for the dialogs this HUD has (<see cref="GameMenuBindings.BoundUiIds"/>):
@@ -6482,6 +6487,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (worldLoadPending) WorldLoadComplete();
+        if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
         if (fieldEnterMoviePending) FieldEnterMovie();
         if (!minimapOpened && minimap == null && minimapSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } mfc) OpenMinimap(mfc);
         if (!questNavigationOpened && questNavigationSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } qfc) OpenQuestNavigation(qfc);

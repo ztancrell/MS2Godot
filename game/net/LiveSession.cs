@@ -198,6 +198,9 @@ public partial class LiveSession : Node
     /// <summary>The last character list's EndList flag (m_1e8, OnCharacterListPacket mode 4): the game start checks the
     /// name first (<see cref="Ms2.Ui.InvalidNameRename"/>).</summary>
     public bool CheckNames;
+    /// <summary>The lobby's login notice flag (CGameRule::IsLoginNoticeOn): the GameEvent packets of the login connection, the ones before
+    /// the list's end (<see cref="LoginOutcome.GameEvents"/>) and the ones the lobby pump reads after it.</summary>
+    public readonly Ms2.Ui.LoginNoticeEvents LoginNotice = new();
     /// <summary>DAT_143ab2a30 (uicharacterlistdialog.cpp:900,1105,1113; storeslot.cpp:454,480): whether the account
     /// currently has character <paramref name="characterId"/> on the live character list. Returns true when the list is
     /// empty (offline or mid-return to character select) so a living alt is never falsely treated as deleted.</summary>
@@ -1066,6 +1069,10 @@ public partial class LiveSession : Node
         return result;
     }
 
+    /// <summary>The own body's items: <see cref="OwnLook"/> with the craft's gear on top (worn on layer 5 like the held item;
+    /// the photo copies and the look of a character take <see cref="OwnLook"/>).</summary>
+    IEnumerable<EquipItem> OwnWornWithGear() => Ms2.Ui.CraftGear.With(OwnLook(), ownGear.Gear);
+
     /// <summary>A character on the field now: the own one (MyCharacter's user block and look) or another player's (the layer's record);
     /// null when it is not here. WorldService::FUN_141bd1530's answer, for the dungeon closing photo's copies.</summary>
     public CharacterLook LookOfCharacter(long characterId)
@@ -1084,7 +1091,7 @@ public partial class LiveSession : Node
         if (Me.ReplaceWornItem(item))
         {
             if (player != null && GodotObject.IsInstanceValid(player)
-                && Look.PlayerLook.RefreshWorn(player, OwnLook(), HeldItem.WornEquip(WornLayer)) > 0)
+                && Look.PlayerLook.RefreshWorn(player, OwnWornWithGear(), HeldItem.WornEquip(WornLayer)) > 0)
                 OwnBuffList?.ApplyAlphaBlending();
         }
         else Items.Apply(new ItemMessage.Update(item.Uid, item));
@@ -1096,7 +1103,7 @@ public partial class LiveSession : Node
     void RedressOwn(EquipSlot? force = null)
     {
         if (player == null || !GodotObject.IsInstanceValid(player)) return;
-        Look.PlayerLook.Redress(player, OwnLook(), force, HeldItem.WornEquip(WornLayer));
+        Look.PlayerLook.Redress(player, OwnWornWithGear(), force, HeldItem.WornEquip(WornLayer));
         OwnBuffList?.ApplyAlphaBlending();   // PC::vfunc_127 / vfunc_128's FUN_141656710 (pc.cpp:1410, :1425): the new models take the buff alpha
     }
 
@@ -1687,8 +1694,10 @@ public partial class LiveSession : Node
     /// <summary>The npc shop's sends (Shop 0x28).</summary>
     public void SendShop(Ms2.Net.Wire.IOutPacket packet) { if (game != null) Send(packet); }
     public void SendBeauty(Ms2.Net.Wire.IOutPacket packet) { if (game != null) Send(packet); }
-    /// <summary>CInstrumentManager's currently playing score uid (FUN_140c8dab0, petmanager.cpp:141; STILL-OPEN:
-    /// instrument play packets are not ported yet, so 0).</summary>
+    /// <summary>CInstrumentManager's currently playing score uid (FUN_140c8dab0, petmanager.cpp:141). STILL-OPEN: the instrument
+    /// manager (Ms2.Ui.Hud.InstrumentManager.ScoreUid) and its play packets are ported, but nothing sets this one, so it stays 0
+    /// and the shop, storage and pet bag checks that read it never see the playing score; the inventory's own delegate
+    /// (InventoryController.PlayingScoreUid, the destroy and trade checks) is not wired to it either.</summary>
     public long PlayingScoreUid { get; private set; }
     /// <summary>CNpc::OpenTalkUi / CloseTalkUi (unit_14108e1e0_npcactorandvibrate.cpp:1350): talk UI dialog id (0x4e3b shop).</summary>
     public event Action<int> TalkUiOpen, TalkUiClose;
@@ -2038,7 +2047,11 @@ public partial class LiveSession : Node
             if (configured) (serverHost, serverPort) = (host, (ushort)port);
             if (string.IsNullOrEmpty(serverHost) || serverPort == 0) { GD.PushWarning("live: the picked server has no address"); return false; }
             NoteServer(serverHost);
+            // the single-server auto pick skips the dialog, but the client's list always goes through UIServerListDialog::ReceiveServerList,
+            // which writes the list's type as the live type name (uiserverlistdialog.cpp:314); the feature levels stay the start type's
+            if (list != null) LobbyFeatures.SetServerTypeName(list.EnvName);
             if (LiveCheck) GD.Print($"live: server list {list?.Servers.Count ?? 0} server(s), picked {serverId} channel {channel} of {channels.Length}, login at {GameClient.EndpointText(serverHost, serverPort)}");
+            if (LiveCheck) GD.Print($"live: server list type {LobbyFeatures.ServerType} (live name, id {LobbyFeatures.ServerTypeId}); feature levels stay the start type's: {LobbyFeatures.StartServerType}; DirectQuestFindParty {(LobbyFeatures.IsEnabled(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), FeatureTable.Names[0xdc - 1]) ? "on" : "off")}");
             // UIServerListDialog (uiserverlistdialog.cpp:368): CGameRankingCli::Clear on server selection/connect
             ProfileImageService.CancelRankings();
             ProfileImageService.CancelUploads();
@@ -2073,6 +2086,9 @@ public partial class LiveSession : Node
             if (o.CharacterLimit > 0) CharacterLimit = o.CharacterLimit;
             if (o.CharacterRows > 0) CharacterRows = o.CharacterRows;
             CheckNames = o.CheckNames;
+            LoginNotice.Clear();
+            userValues?.Clear();   // the previous account's values (kind 900 attendance) must not decide this account's notice
+            foreach (var ge in o.GameEvents) LoginNotice.Apply(ge);
             GD.Print($"live: logged in, {o.Characters.Count} character(s): {string.Join(", ", o.Characters.Select(c => c.User.Name))}");
             return true;
         }
@@ -2500,6 +2516,7 @@ public partial class LiveSession : Node
         Rps.Clear();
         CollectItemGroups.Clear();
         Galleries.Clear();
+        EpicRestarts.Clear();
         ReactorRules.Clear();
         TreeWaterings.Clear();
         Vip.Reset();
@@ -2644,8 +2661,8 @@ public partial class LiveSession : Node
         return on;
     }
 
-    /// <summary>WeddingManager::OnPacket (weddingmanager.cpp:198): read only with feature 0x104; the proxy modes set the state. STILL-OPEN:
-    /// the tickets, invitations, hall list and the wedding dialogs are not ported (read, not applied).</summary>
+    /// <summary>WeddingManager::OnPacket (weddingmanager.cpp:198): read only with feature 0x104; the proxy modes set the state, the own ticket and the invitation tickets
+    /// (<see cref="Ms2.Ui.Hud.WeddingManagerState.OnPacket"/>); a mode it does not take is logged once as read, not applied.</summary>
     void OnWeddingPacket(Ms2.Net.Wire.RawPacket p)
     {
         if (!WeddingFeature()) return;
@@ -3018,6 +3035,7 @@ public partial class LiveSession : Node
         // ~PC (pc.cpp:761) runs for the own PC too: its team PvP row goes offline (FUN_14101c0b0)
         if (OwnFieldCharacterId is long ownCharacter) PvpManager.Teams.MarkOffline(ownCharacter);
         player = null;
+        ownGear.BodyDropped();   // the dropped body wore it; the next body is spawned without it (Field.SpawnPlayer)
         selfObject = -1;
         OwnHideAndSeek = null;   // the record is the PC's (PC::GetHideAndSeekInfo)
         hideAndSeekRecords.Clear();
@@ -3413,6 +3431,7 @@ public partial class LiveSession : Node
         TickFishing();   // CFishingManager::Update (LiveSession.Fishing.cs)
         TickFishingFloat(delta);   // StateFishingFloat (LiveSession.FishingFloat.cs)
         TickMagicGuide(delta);   // StateSkillMagicControl / StatePcGuideObjectController (LiveSession.MagicGuide.cs)
+        if (PaletteHotKey != null) CubeKeys.Frame(CubeCraft.InCubeMode, CubeCraft.Guide != null);   // the palette's vfunc_15 (LiveSession.CubeLift.cs)
         guide?.OwnPcTick();   // MyPC::vfunc_53 (mypc.cpp:2976): only once the own pc is in the entered field
         TickNametag();        // MyPC::SendNametag, the end of MyPC::vfunc_53 (mypc.cpp:3007)
         LogGuideStatus();
@@ -3570,7 +3589,7 @@ public partial class LiveSession : Node
                 foreach (int id in f.FieldIds) StubHudData.Instance.VisitedFields.Add(id);   // DAT_143ab3058.Add
                 if (LiveCheck) GD.Print($"live: find fields {string.Join(",", f.FieldIds)}");
             }
-            else if (game.Is(p, Inbound.DpsStat)) { }   // CSceneStateGame::OnDpsStat (scenestategame.cpp:4289) returns unless the CDPSMeterSystem meter runs; only UIDPSDialog starts it (dpsmetersystem.cpp:835), a developer dialog whose movie retail data does not carry, so the meter never runs here
+            else if (game.Is(p, Inbound.DpsStat)) { }   // CSceneStateGame::OnDpsStat (scenestategame.cpp:4289) returns unless the CDPSMeterSystem meter runs; only UIDPSDialog starts it (dpsmetersystem.cpp:835), a developer dialog whose movie ships only in GfxDebug.m2d, so that developer log never runs here; the retail damage meters are ported
             else if (game.Is(p, Inbound.PotentialAbility)) { }   // FUN_141734930 (scenestategame.cpp:3889) has an empty body: the client does nothing with it
             else if (game.Is(p, Inbound.MyInfo)) OnMyInfo(MyInfoNotice.Read(p.Reader(), selfObject));
             else if (game.Is(p, Inbound.ItemDrop)) { }   // CSceneStateGame::FUN_141717560 (scenestategame.cpp:3262) has an empty body: the client does nothing with it
@@ -4829,6 +4848,11 @@ public partial class LiveSession : Node
         if (Busy || login == null) return;
         while (login.Incoming.TryDequeue(out var p))
         {
+            if (login.Is(p, Inbound.GameEvent))
+            {
+                if (LoginClient.ReadGameEvent(p) is { } ge) LoginNotice.Apply(ge);   // GameEventLoginNotice::OnStart / vfunc_6
+                continue;
+            }
             if (!login.Is(p, Inbound.Ugc)) continue;
             try { if (UgcMessage.Read(p.Reader()) is UgcProfileImage pi) OnLobbyProfileImage(pi); }
             catch (Exception ex) { GD.PushWarning("live: lobby ugc: " + ex.Message); }
@@ -4870,6 +4894,9 @@ public partial class LiveSession : Node
         });
         if (!sent) { GD.Print("live: no upload base, the new character gets no picture"); SendLogin(new UgcUploadFailedRequest()); }
     }
+
+    /// <summary>UILoginNotice::SendNoticeDialog (@0x140ea64e0): the packet goes out on the login connection the lobby is on.</summary>
+    public void SendLobby(Ms2.Net.Wire.IOutPacket pk) => SendLogin(pk);
 
     void SendLogin(Ms2.Net.Wire.IOutPacket pk)
     {

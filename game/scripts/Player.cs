@@ -77,7 +77,7 @@ public partial class Player : CharacterBody3D
     public int MoveStateId => StateId(State);
     /// <summary>The move state's m_n10 as FUN_14166cc80 reads it: StateIdle's by <see cref="Ms2.Ui.OwnPcState.IdleSub"/> (7 on water),
     /// any other state's by <see cref="SubOf"/>.</summary>
-    public int MoveSubStateId => State == MoveState.Idle ? Ms2.Ui.OwnPcState.IdleSub(RunX, OnWater, WaterRunner) : SubOf(State);
+    public int MoveSubStateId => State == MoveState.Idle ? Ms2.Ui.OwnPcState.IdleSub(RunX, OnWater, WaterRunner, Craft.CubeMode1, Craft.HoldsLift) : SubOf(State);
 
     /// <summary>
     /// State::vfunc_15 (@0x1417b8150, state.cpp:684): whether the current movement state allows weapons to remain in
@@ -438,6 +438,9 @@ public partial class Player : CharacterBody3D
         // the own pc in cube mode 1: Unk_PCMove::FUN_141683ef0 (unit_141682f80.cpp:513-514, PC::FUN_1416596d0, pc.cpp:1862)
         // shuts the own pc's move read; the construction guide's own move buffer reads the keys instead (LiveSession.OwnGuideMove)
         if (!ScriptDriven && Craft.CubeMode1) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; }
+        // the camera term of the same gate (:515, Ms2.Ui.InputBlock.OwnCameraAllowsMove): the keys read nothing through
+        // MoveInput, and Unk_PCMove::FUN_141683900 (:428-430) gives no direction, the click move's included
+        if (!ScriptDriven && !Ms2.Ui.InputBlock.OwnCameraAllowsMove()) MouseInput = Vector2.Zero;
         bool skill = SkillHoldsMove();
         // the own buffs' confusion (Ms2.Ui.ConfusionMove): Unk_PCMove::GetMoveDirection turns the keys', the pad's or the click
         // move's direction around (unit_141682f80.cpp:380-381), so do the pressed axes and the held diagonal taken from it
